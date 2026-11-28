@@ -10,6 +10,12 @@ const labels = {
   second_shift_x:"Second photo horizontal shift (px)", second_shift_y:"Second photo vertical shift (px)",
   bright_minimum:"Minimum spot light", minimum_spot_pixels:"Minimum original spot pixels", background_maximum:"Dark background ceiling", hot_minimum:"Hot sample threshold",
   gap_ceiling:"Dark gap light threshold",
+  clipped_light_cap:"Clipped light fraction limit", spot_choice:"Reference spot rule",
+  clipped_integrated_light:"Clipped integrated light", clipped_light_fraction:"Clipped light fraction",
+  clipped_light_within_limit:"Within clipped light limit", clipped_pixel_fraction:"Clipped pixel fraction",
+  eligible_reference_spots:"Eligible reference spots", chosen_spot:"Chosen reference spot",
+  anchor_status:"Saved anchor confirmation", anchor_original_light:"Anchor repeat light",
+  anchor_light_threshold:"Saved anchor light gate",
   cell_px:"Section cell size (px)", rim_px:"Optical border width (px)", minimum_light:"Minimum original light",
   descriptor:"Image cue", radius:"Sampling radius (px)", gain_limit:"Maximum channel gain",
   max_conflict:"Maximum luminance difference", delta_light:"Luminance change limit",
@@ -255,9 +261,13 @@ async function listSpots() {
 }
 function configureField(key, initial) {
   const label = make("label", itemLabel(key), "field");
-  const options = {descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"], palette:Object.keys(palettes)};
+  const options = {
+    descriptor:["blue_trace","copper_tone","shade"], model:["translation","rigid","affine"],
+    palette:Object.keys(palettes),
+    spot_choice:[["max_original_light","Highest original total light"],["lowest_clipped_light","Lowest clipped light fraction"]],
+  };
   const entry = options[key] ? make("select") : make("input");
-  if (options[key]) entry.append(...options[key].map(value => option(value,value)));
+  if (options[key]) entry.append(...options[key].map(value => Array.isArray(value) ? option(value[0], value[1]) : option(value, value)));
   if (typeof initial === "number") {
     entry.type = "number";
     entry.step = "any";

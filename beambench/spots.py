@@ -7,11 +7,22 @@ from scipy.ndimage import find_objects, label
 from .colour import luminance_from_frame
 from .cover import share
 from .spatial import image_points, read_polygon
-from .values import InputError, integer, rounded, value_range
+from .values import InputError, integer, member, rounded, value_range
+
+
+SPOT_CHOICES = ("max_original_light", "lowest_clipped_light")
+SPOT_CHOICE_LABELS = {
+    "max_original_light": "Highest original total light",
+    "lowest_clipped_light": "Lowest clipped light fraction",
+}
 
 
 def spot_floor(params):
     return value_range(params.get("bright_minimum", .24), "Minimum spot light", .02, .96)
+
+
+def clipped_light_cap(params):
+    return value_range(params.get("clipped_light_cap", .20), "Clipped light fraction limit", 0, 1)
 
 
 def detector_clipped(frame):
@@ -50,6 +61,8 @@ def spot_ledger(frame, params):
     light, native = luminance_from_frame(frame)
     original = region & native
     cutoff = spot_floor(params)
+    cap = clipped_light_cap(params)
+    choice = member(params.get("spot_choice", "max_original_light"), SPOT_CHOICES, "Reference spot rule")
     ids, count = label(original & (light >= cutoff))
     minimum = integer(params.get("minimum_spot_pixels", 6), "Minimum original spot pixels", 1, 15000)
     candidate_counts = np.bincount(ids.ravel())
@@ -61,30 +74,56 @@ def spot_ledger(frame, params):
         y, x = np.where(ids[bounds] == index)
         y += bounds[0].start
         x += bounds[1].start
-        saturated = int(clipped[y, x].sum())
+        hit = clipped[y, x]
+        saturated = int(hit.sum())
         numbers = light[y, x]
+        total_light = float(numbers.sum(dtype=float))
+        clipped_light = float(numbers[hit].sum(dtype=float))
+        clipped_fraction = share(clipped_light, total_light)
         identity = spot_geometry(index, x, y, frame.shape, frame.metadata.mm_per_pixel)
         entries.append({
             **identity,
             "original_pixels": len(x),
-            "original_integrated_light": rounded(numbers.sum(dtype=float), 8),
+            "original_integrated_light": rounded(total_light, 8),
             "peak_original_light": rounded(numbers.max(), 6),
             "clipped_pixels": saturated,
             "clipped_pixel_fraction": share(saturated, len(x)),
+            "clipped_integrated_light": rounded(clipped_light, 8),
+            "clipped_light_fraction": clipped_fraction,
+            "clipped_light_within_limit": bool(clipped_fraction <= cap),
             "bright_minimum": cutoff,
         })
     visible = np.isin(ids, [row["spot"] for row in entries])
-    default = max(entries, key=lambda row: row["original_pixels"], default=None)
+    eligible = [row for row in entries if row["clipped_light_within_limit"]]
+    if choice == "max_original_light":
+        guidance = max(eligible, key=lambda row: (row["original_integrated_light"], row["spot"]), default=None)
+    else:
+        guidance = min(
+            eligible,
+            key=lambda row: (row["clipped_light_fraction"], -row["original_integrated_light"], row["spot"]),
+            default=None,
+        )
+    if guidance is None:
+        reason = "No focal spot keeps its clipped light fraction at or below the limit; loosen the limit before saving a reference."
+    else:
+        reason = (
+            f"{SPOT_CHOICE_LABELS[choice]} among the {len(eligible)} spot(s) whose clipped light fraction is at or below "
+            f"{cap:g}; saved as the reference spot."
+        )
     return {
         "title": "Focal spot ledger",
         "annotation": outline.tolist(),
         "statistics": {
             "observed_pixels": int(original.sum()), "bright_components": count,
-            "reported_spots": len(entries), "largest_original_spot_pixels": default["original_pixels"] if default else None,
+            "reported_spots": len(entries), "largest_original_spot_pixels": max((row["original_pixels"] for row in entries), default=None),
+            "clipped_light_cap": cap, "eligible_reference_spots": len(eligible),
         },
         "spots": entries,
-        "guidance": default,
-        "legend": "Lists measured focal spots. Saturated pixel counts describe the original detector samples.",
+        "selection": {"spot_choice": choice, "clipped_light_cap": cap,
+                      "eligible_spots": len(eligible), "chosen_spot": guidance["spot"] if guidance else None},
+        "decision": {"usable": guidance is not None, "reason": reason},
+        "guidance": guidance,
+        "legend": "Lists every measured focal spot. Reference candidates first need a clipped light fraction at or below the shared limit; the saved spot follows the selected rule.",
     }, {
         "main": np.where(original, light, np.nan), "support": original,
         "selection": visible, "spot_labels": ids, "clipping": visible & clipped,

@@ -32,7 +32,8 @@ class Operation:
 
 TOOLS = OrderedDict([
     ("focal-spots", Operation("Focal spot ledger", "Focal spots", 1, 1, "polygon", spots.spot_ledger,
-                               {"bright_minimum": .24, "minimum_spot_pixels": 6}, "selection", "linear light")),
+                               {"bright_minimum": .24, "minimum_spot_pixels": 6, "clipped_light_cap": .20,
+                                "spot_choice": "max_original_light"}, "selection", "linear light")),
     ("detector-row", Operation("Original detector light profile", "Focal spots", 1, 1, "line", spots.detector_row,
                                 {"bright_minimum": .24}, "selection", "linear light")),
     ("spot-widths", Operation("Measured spot widths", "Focal spots", 1, 1, "polygon", detector.spot_widths,

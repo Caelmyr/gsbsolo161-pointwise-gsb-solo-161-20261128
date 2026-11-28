@@ -8,6 +8,32 @@ from .spots import outline_box, spot_floor
 from .values import InputError, integer, mapping, rounded, sequence, value_range
 
 
+ANCHOR_CONFIRMED = "Confirmed"
+ANCHOR_UNCONFIRMED = "Unconfirmed"
+ANCHOR_MISSING = "Missing evidence"
+
+
+def confirm_anchor(frame, light, native, guide, threshold):
+    """Read only the saved anchor pixel on the repeat and apply the saved light gate."""
+    height, width = frame.shape
+    anchor = guide.get("anchor_xy")
+    if not isinstance(anchor, (list, tuple)) or len(anchor) != 2:
+        raise InputError("The saved focal spot does not carry a valid anchor pixel.")
+    col = integer(anchor[0], "Saved anchor column", 0, width - 1)
+    row = integer(anchor[1], "Saved anchor row", 0, height - 1)
+    anchor_plane = np.zeros(frame.shape, dtype=bool)
+    anchor_plane[row, col] = True
+    if not native[row, col]:
+        status, measured = ANCHOR_MISSING, None
+    else:
+        measured = rounded(float(light[row, col]), 6)
+        status = ANCHOR_CONFIRMED if measured >= threshold else ANCHOR_UNCONFIRMED
+    return {
+        "anchor_xy": [col, row], "anchor_status": status,
+        "anchor_original_light": measured, "anchor_light_threshold": threshold,
+    }, anchor_plane
+
+
 def spot_selection(frame, params):
     raw = params.get("spot_finding")
     if raw is None:
@@ -37,7 +63,11 @@ def spot_repeat(frame, params):
     threshold = spot_floor(guide if guide is not None else params)
     bright = measured & (light >= threshold)
     count, amount, found = int(requested.sum()), int(measured.sum()), int(bright.sum())
-    return {
+    anchor = None
+    anchor_plane = np.zeros(frame.shape, dtype=bool)
+    if guide is not None:
+        anchor, anchor_plane = confirm_anchor(frame, light, native, guide, threshold)
+    report = {
         "title": "Spot repeat check",
         "annotation": outline.tolist(),
         "statistics": {
@@ -46,7 +76,23 @@ def spot_repeat(frame, params):
             "bright_fraction": share(found, amount),
         },
         "legend": "Reviews brightness throughout the actual saved footprint using measured repeat pixels.",
-    }, {"main": np.where(measured, light, np.nan), "support": measured, "selection": bright, "uncertain": requested & ~native}
+    }
+    if anchor is not None:
+        report["anchor_confirmation"] = anchor
+        report["statistics"].update({
+            "anchor_status": anchor["anchor_status"],
+            "anchor_original_light": anchor["anchor_original_light"],
+            "anchor_light_threshold": anchor["anchor_light_threshold"],
+        })
+        report["legend"] = (
+            "Reviews the saved footprint with measured repeat pixels and reads only the saved anchor: "
+            "confirmed at the saved light gate, unconfirmed when measured below it, missing evidence when the anchor pixel is unmeasured."
+        )
+    arrays = {"main": np.where(measured, light, np.nan), "support": measured,
+              "selection": bright, "uncertain": requested & ~native}
+    if anchor is not None:
+        arrays["anchor"] = anchor_plane
+    return report, arrays
 
 
 def footprint(frame, params):
