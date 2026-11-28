@@ -1,0 +1,15 @@
+name: beambench-164
+services:
+  workbench:
+    build: .
+    image: beambench-inspection:164
+    init: true
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${BEAMBENCH_PORT:-8217}:8080"
+    environment:
+      BEAMBENCH_DATA: /data
+    volumes:
+      - survey-evidence:/data
+volumes:
+  survey-evidence:
