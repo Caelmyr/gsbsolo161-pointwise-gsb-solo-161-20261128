@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, detector, mosaic, patch_grid, native_check, objects, optical_quality, spot_repeat, quality, reflectance, registration, render, routes, scale, spots, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, detector, light_table, mosaic, patch_grid, native_check, objects, optical_quality, spot_repeat, quality, reflectance, registration, render, routes, scale, spots, texture, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -39,6 +39,10 @@ TOOLS = OrderedDict([
                                 {"bright_minimum": .24, "minimum_pixels": 6}, "selection", "mm")),
     ("spot-cells", Operation("Detector grid brightness", "Focal spots", 1, 1, "polygon", spots.spot_cells,
                                {"bright_minimum": .24, "cell_px": 16}, "selection", "fraction")),
+    ("light-table", Operation("Equal-load light table", "Light calibration", 1, 1, "none", light_table.light_table,
+                               {"bright_minimum": .24}, "selection", "linear light")),
+    ("lighting-repeat", Operation("Lighting table repeat check", "Light calibration", 1, 1, "none", light_table.lighting_repeat,
+                                    {"bright_minimum": .24}, "clipping", "linear light")),
     ("spot-repeat", Operation("Spot repeat check", "Repeat examination", 1, 1, "polygon", spot_repeat.spot_repeat,
                                 {"bright_minimum": .24}, "selection", "linear light")),
     ("native-spot-area", Operation("Native spot footprint", "Focal spots", 1, 1, "polygon", spot_repeat.footprint,

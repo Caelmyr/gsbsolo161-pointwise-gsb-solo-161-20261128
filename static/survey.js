@@ -289,6 +289,13 @@ function updateFields() {
     "focal-spots":{points:[[43,79],[426,79],[426,152],[43,152]]},
     "detector-row":{points:[[40,114],[420,114]]},
     "spot-repeat":{points:[[63,111],[134,111],[134,118],[63,118]]},
+    "light-table":{
+      points:[[40,48],[424,48],[424,248],[40,248]],
+      row_centres:[64,120,176,232], column_centres:[70,132,194,256,318,380],
+      row_loads:[2,3,2,2], column_loads:[2,1,2,2,1,1],
+      fibres:[[135,124],[259,180]],
+    },
+    "lighting-repeat":{},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
   configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
@@ -336,14 +343,26 @@ function configureControlPatches(example) {
 }
 
 function updateSavedSpotField() {
-  const active = operation() === "spot-repeat";
+  const active = operation() === "spot-repeat" || operation() === "lighting-repeat";
   const field = element("saved-focus-field");
   field.hidden = !active;
   if (!active) return;
   const select = element("saved-focus");
   const previous = select.value;
-  const available = state.results.filter(item => item.operation === "focal-spots" && item.report.guidance);
-  select.replaceChildren(option("", "Use the current outline"), ...available.map(item => {
+  let available;
+  let blank;
+  if (operation() === "lighting-repeat") {
+    available = state.results.filter(item => item.operation === "light-table" && item.report.light_finding);
+    blank = "Choose the saved light table";
+  } else {
+    available = state.results.filter(item => item.operation === "focal-spots" && item.report.guidance);
+    blank = "Use the current outline";
+  }
+  select.replaceChildren(option("", blank), ...available.map(item => {
+    if (operation() === "lighting-repeat") {
+      const lit = item.report.statistics.fibre_ports_lit;
+      return option(item.id, item.report.captures[0].name + " · " + item.report.statistics.scheduled_total_lamps + " lamps · " + lit + " fibre(s) lit");
+    }
     const point = item.report.guidance.anchor_xy;
     return option(item.id, item.report.captures[0].name + " · spot anchor " + point.join(", "));
   }));
@@ -355,14 +374,27 @@ function useSavedSpot(params) {
   if (!id) return;
   const item = state.results.find(result => result.id === id);
   const source = state.captures.find(capture => capture.id === item?.captures[0]);
-  const finding = item?.report.guidance;
   const current = state.current;
-  if (!source || !finding || finding.grid[0] !== current.height || finding.grid[1] !== current.width
-      || Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) > .005
-      || source.measurement.orientation !== current.measurement.orientation) {
-    throw new Error("Choose a spot repeat on the same grid, pixel spacing and orientation.");
+  if (!source || !item || findingGridMismatch(item, source, current)) {
+    throw new Error("Choose a saved finding on the same grid, pixel spacing and orientation.");
   }
+  if (operation() === "lighting-repeat") {
+    params.light_finding = item.report.light_finding;
+    return;
+  }
+  const finding = item.report.guidance;
   params.spot_finding = finding;
+}
+
+function findingGridMismatch(item, source, current) {
+  if (!source || !current) return true;
+  const finding = item.report.light_finding || item.report.guidance;
+  if (!finding) return true;
+  const grid = finding.grid;
+  if (grid && (grid[0] !== current.height || grid[1] !== current.width)) return true;
+  if (Math.abs(source.measurement.mm_per_pixel/current.measurement.mm_per_pixel-1) > .005) return true;
+  if (source.measurement.orientation !== current.measurement.orientation) return true;
+  return false;
 }
 
 function inputForMeasurement(save) {
@@ -392,7 +424,7 @@ function inputForMeasurement(save) {
     else if (tool.drawing === "point") [params.x,params.y] = state.points[0];
     else if (tool.drawing !== "none") params.points = state.points;
   }
-  if (operation() === "spot-repeat") useSavedSpot(params);
+  if (operation() === "spot-repeat" || operation() === "lighting-repeat") useSavedSpot(params);
   return { operation:operation(), captures, params, save };
 }
 function metrics(target, statistics) {
